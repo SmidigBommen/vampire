@@ -1,0 +1,60 @@
+{
+ "run": "aiventure3d-32-20261128-1900",
+ "target": "aiventure3d",
+ "issue": "https://github.com/SmidigBommen/3d-aiventure/issues/32",
+ "status": "shipped",
+ "started": "2026-11-28 19:00:54",
+ "ended": "2026-11-28 22:30:43",
+ "seconds": {
+  "workspace": 3,
+  "spec": 423,
+  "holdout": 333,
+  "implement": 4788,
+  "gates-0": 783,
+  "fix-1": 2271,
+  "gates-1": 711,
+  "review-1": 381,
+  "fix-2": 1607,
+  "gates-2": 748,
+  "review-2": 441,
+  "verify": 6967,
+  "ship": 14,
+  "deploy": 57,
+  "report": 3
+ },
+ "cost_usd": {
+  "claude": 76.68,
+  "pi": 0.33
+ },
+ "human_touches": {
+  "intake": 1,
+  "escalations": 0
+ },
+ "verify": {
+  "sha": "d6588482803b694b4c504f12616ba5a7d95f2b02",
+  "fix_rounds": 2,
+  "holdout": "29 of 29",
+  "amended": null
+ },
+ "ship": {
+  "pr": "https://github.com/SmidigBommen/3d-aiventure/pull/33",
+  "merge_sha": "185522d0ed81440ca3b90b835bc9b8b2ebced493"
+ },
+ "deploy": {
+  "deployed": "185522d0ed81440ca3b90b835bc9b8b2ebced493",
+  "rolled_back": false
+ },
+ "lessons": [
+  {
+   "id": "2026-11-28-town-frame-time-gate-over-limit",
+   "step": "verify-0",
+   "repeat": false
+  },
+  {
+   "id": "2026-11-28-do-not-loosen-frame-gate-baseline",
+   "step": "verify-1",
+   "repeat": true
+  }
+ ],
+ "stopped_because": null
+}
