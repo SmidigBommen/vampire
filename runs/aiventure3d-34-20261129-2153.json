@@ -1,0 +1,33 @@
+{
+ "run": "aiventure3d-34-20261129-2153",
+ "target": "aiventure3d",
+ "issue": "https://github.com/SmidigBommen/3d-aiventure/issues/34",
+ "status": "escalated",
+ "started": "2026-11-29 21:53:59",
+ "ended": "2026-11-29 22:45:17",
+ "seconds": {
+  "workspace": 3,
+  "spec": 442,
+  "holdout": 202,
+  "implement": 2422
+ },
+ "cost_usd": {
+  "claude": 14.95,
+  "pi": 0.08
+ },
+ "human_touches": {
+  "intake": 1,
+  "escalations": 1
+ },
+ "verify": {},
+ "ship": null,
+ "deploy": null,
+ "lessons": [
+  {
+   "id": "2026-11-29-implement-no-structured-output-with-failures",
+   "step": "implement",
+   "repeat": false
+  }
+ ],
+ "stopped_because": "Step `implement` crashed:\n\n```\nclaude implement: no structured output: The walk part of the smoke test passed: exit 0, 138 screenshots, no errors.\n\nThe change is still not ready to merge, because the creature files' own poses fail the spec's checks:\n\n- **`Death`:** the last frame of all 21 files ends below the floor, from -0.08 m (`greenskin_goblin`) to -2.60 m (`rider_toruun`).\n- **`Idle`:** `void_fiend` and `vex_unbound` float lower than the 0.15 m the spec expects.\n\nThat leaves 3 tests red in `pnpm test` (all in `creatureFigure.test.ts`) and 14 errors in the tou\n```"
+}
