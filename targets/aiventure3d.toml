@@ -17,7 +17,15 @@ Acceptance tests can reach two things and nothing else:
 - Client modules that import neither `three` nor anything from the DOM, in Vitest files named `*.test.ts` that import them by relative path (from the hidden test folder `holdout/`, the client source is `../client/src/...`).
 What happens on screen (rendering, pointer lock, animation) cannot be reached by acceptance tests. A specification therefore puts everything that can be decided without a renderer into the server or into pure client modules with exact names, and states what must be visible as named steps with screenshots that the implementer adds to `execution/smoke.mjs`.
 The hidden tests are run with one command that runs both kinds: pytest over the `test_*.py` files and Vitest over the `*.test.ts` files in `holdout/`.
+
+The smoke test takes about six minutes and has two parts, `--part walk` and `--part tour`. While working, run only the part that shows your change; run the whole test once, before you report that you are done.
+Frame time fails nothing: the smoke test prints it and goes on. The owner ranks frame rate lowest. Do not measure it, tune for it or write criteria about it unless the issue asks for exactly that, and leave `execution/frames.mjs` and `execution/frame_baseline.json` as they are.
 """
+
+# Set for every command and agent of a run. AIV_GL_ARGS makes the smoke test's browsers draw on this machine's
+# graphics card instead of in software: the whole test takes 6 minutes instead of 8.5.
+[env]
+AIV_GL_ARGS = "--use-angle=vulkan --enable-features=Vulkan --ignore-gpu-blocklist --enable-gpu"
 
 # Run in this order in the implementer's worktree. A failure of the first one skips the rest.
 [gates]
@@ -29,7 +37,7 @@ image = "podman build -q -t aiventure3d-gate . > /dev/null"
 [smoke]
 serve = "AIVENTURE_DATA=$(mktemp -d) uv run uvicorn web.app:app --port {port}"
 run = "node execution/smoke.mjs --serve --out {out}"   # --serve: its own server with planted monsters and fixed dice, so fights, events and purchases are played
-timeout = 1500
+timeout = 1200
 
 [holdout]
 dir = "holdout"

@@ -55,6 +55,7 @@ the subscription; Pi bills the provider in the target file.
 execution/factory.py        the driver
 execution/browser_check.mjs production check: loads the site, fails on any error
 execution/holdout_run.py    runs pytest and Vitest holdout tests and writes one Jest-format result
+execution/run_timing.py     where an implementer session's time went: model against tools, slowest commands
 targets/<name>.toml         one file per target repository: commands, gates, models, deployment
 prompts/                    one prompt per agent role
 lessons/                    one file per recorded error
@@ -68,7 +69,7 @@ Working state, logs and worktrees are in `~/.local/share/vampire/` and are not c
 Copy `targets/fighter.toml`. The target needs a build command, a test command, a smoke test that
 runs against a local server, a test runner that writes JSON in Jest's result format (Vitest does;
 `execution/holdout_run.py` does it for pytest, Vitest or both), and a Coolify application
-(`coolify create`). `notes` in the target file is given to every agent.
+(`coolify create`). `notes` in the target file is given to every agent. `[env]` sets environment variables for every command and agent of a run.
 
 ## Running unattended
 

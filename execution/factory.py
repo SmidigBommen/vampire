@@ -90,6 +90,8 @@ class Run:
         self.id = run_id
         self.target_name = target
         self.cfg = tomllib.loads((ROOT / "targets" / f"{target}.toml").read_text())
+        # [env] of the target file: set for every command and agent the driver starts.
+        os.environ.update({k: str(v) for k, v in self.cfg.get("env", {}).items()})
         self.dir = STATE / "runs" / run_id          # logs and state, readable by all agents
         self.hidden = STATE / "hidden" / run_id     # holdout tests and the verifier workspace
         self.impl = STATE / "work" / run_id / "impl"
