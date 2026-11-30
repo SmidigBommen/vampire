@@ -23,6 +23,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import datetime as dt
 import json
@@ -35,6 +36,7 @@ import socket
 import subprocess
 import sys
 import time
+import threading
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -98,6 +100,7 @@ class Run:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.hidden.mkdir(parents=True, exist_ok=True)
         self.path = self.dir / "state.json"
+        self.lock = threading.RLock()               # the review runs beside the gates in a lean run
         self.s = json.loads(self.path.read_text()) if self.path.exists() else {
             "run": run_id, "target": target, "status": "running", "started": now(),
             "steps": {}, "events": [], "cost": {"claude": 0.0, "pi": 0.0},
@@ -116,8 +119,14 @@ class Run:
     def holdout_tests(self) -> Path:
         return self.hidden / "tests"
 
+    @property
+    def lean(self) -> bool:
+        """A lean run has no spec writer and no hidden tests: the issue is the specification."""
+        return bool(self.s.get("lean"))
+
     def save(self) -> None:
-        self.path.write_text(json.dumps(self.s, indent=1))
+        with self.lock:
+            self.path.write_text(json.dumps(self.s, indent=1))
 
     def step(self, name: str, fn):
         """Runs fn once; a finished step is skipped on resume and its data returned."""
@@ -129,10 +138,12 @@ class Run:
         try:
             data = fn()
         except Exception as e:
-            self.s["steps"][name] = {"status": "failed", "seconds": round(time.time() - t), "error": str(e)[:2000]}
-            self.save()
+            with self.lock:
+                self.s["steps"][name] = {"status": "failed", "seconds": round(time.time() - t), "error": str(e)[:2000]}
+                self.save()
             raise
-        self.s["steps"][name] = {"status": "ok", "seconds": round(time.time() - t), "data": data}
+        with self.lock:
+            self.s["steps"][name] = {"status": "ok", "seconds": round(time.time() - t), "data": data}
         self.save()
         return data
 
@@ -262,9 +273,10 @@ def pi(run: Run, label: str, prompt: str, cwd: Path, timeout: int = 3600) -> str
             cost += ((m.get("usage") or {}).get("cost") or {}).get("total") or 0
             parts = [c.get("text", "") for c in m.get("content", []) if c.get("type") == "text"]
             text = "\n".join(parts) or text
-    run.s["cost"]["pi"] += cost
-    run.s["events"].append({"at": now(), "agent": "pi", "label": label, "seconds": round(time.time() - t), "turns": turns, "cost": round(cost, 4)})
-    run.save()
+    with run.lock:
+        run.s["cost"]["pi"] += cost
+        run.s["events"].append({"at": now(), "agent": "pi", "label": label, "seconds": round(time.time() - t), "turns": turns, "cost": round(cost, 4)})
+        run.save()
     if rc != 0 or turns == 0:
         raise RuntimeError(f"pi {label} failed (exit {rc}, {turns} turns): {tail(out, 5)[:800]}")
     return text
@@ -420,14 +432,14 @@ def commit(run: Run, message: str) -> str:
 
 def step_implement(run: Run) -> dict:
     impl = run.cfg["implementer"]
-    prompt = render("implement", notes=run.cfg.get("notes", "(none)"), spec=(run.dir / "spec.md").read_text(), lessons=lessons_for(run.target_name, "implement"),
+    prompt = render("implement_lean" if run.lean else "implement", notes=run.cfg.get("notes", "(none)"), spec=(run.dir / "spec.md").read_text(), lessons=lessons_for(run.target_name, "implement"),
                     checks="\n".join(f"- `{c}`" for c in run.cfg["gates"].values()))
     with run.hidden_locked():
         d = claude(run, "implement", prompt, cwd=run.impl, tools=impl["allowed_tools"], schema=IMPL_SCHEMA, model=impl.get("model"),
                    timeout=impl.get("timeout", 5400))
     sha = commit(run, f"{run.data('intake')['title']}\n\nImplemented by the factory, run {run.id}.")
     if sha == run.data("workspace")["base_sha"]:
-        raise RuntimeError("the implementer changed nothing")
+        raise RuntimeError(f"the implementer changed nothing. Its summary: {d['structured']['summary'][:2500]}")
     return {"session": d["session"], "summary": d["structured"]["summary"], "sha": sha}
 
 
@@ -502,20 +514,30 @@ def run_holdout(run: Run, sha: str, n: int) -> dict:
 
 
 def gates(run: Run, n: int, sha: str) -> dict:
-    """Returns {failures: [{gate, text}], holdout: 'x of y'}. Build failure skips the rest."""
-    fails = []
+    """Returns {failures: [{gate, text}], holdout: 'x of y'}. Build failure skips the rest.
+
+    After the first gate (the build) the others run beside the smoke test: nothing they do changes what it sees.
+    """
     cmds = run.cfg["gates"]
-    for name, cmd in cmds.items():
-        rc, out = sh(cmd, cwd=run.impl, timeout=1200, log=run.log(f"gate-{name}-{n}.log"))
+
+    def gate(name: str) -> dict | None:
+        rc, out = sh(cmds[name], cwd=run.impl, timeout=1200, log=run.log(f"gate-{name}-{n}.log"))
         say(f"  gate {name}: {'ok' if rc == 0 else 'FAILED'}")
-        if rc != 0:
-            fails.append({"gate": name, "text": tail(out, 40)})
-            if name == next(iter(cmds)):
-                return {"failures": fails, "holdout": "not run"}
-    err = gate_smoke(run, n)
-    say(f"  gate smoke: {'ok' if not err else 'FAILED'}")
+        return None if rc == 0 else {"gate": name, "text": tail(out, 40)}
+
+    first, *rest = cmds
+    failed = gate(first)
+    if failed:
+        return {"failures": [failed], "holdout": "not run"}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        others = pool.submit(lambda: [gate(name) for name in rest])
+        err = gate_smoke(run, n)
+        say(f"  gate smoke: {'ok' if not err else 'FAILED'}")
+        fails = [f for f in others.result() if f]
     if err:
         fails.append({"gate": "smoke", "text": err})
+    if run.lean:
+        return {"failures": fails, "holdout": "none (lean run)"}
     h = run_holdout(run, sha, n)
     say(f"  gate holdout: {h['passed']} of {h['total']} passed")
     if h["failures"] or h["total"] == 0:
@@ -532,7 +554,7 @@ def review(run: Run, n: int, sha: str) -> dict:
     (run.dir / f"diff-{n}.patch").write_text(diff)
     out = ws / "review.json"
     out.unlink(missing_ok=True)
-    pi(run, f"review-{n}", render("review", notes=run.cfg.get("notes", "(none)"), spec=(run.dir / "spec.md").read_text(), diff=str(run.dir / f"diff-{n}.patch"),
+    pi(run, f"review-{n}", render("review_lean" if run.lean else "review", notes=run.cfg.get("notes", "(none)"), spec=(run.dir / "spec.md").read_text(), diff=str(run.dir / f"diff-{n}.patch"),
                                   lessons=lessons_for(run.target_name, "review")), cwd=ws, timeout=1800)
     if not out.exists():
         raise RuntimeError("the reviewer wrote no review.json")
@@ -582,11 +604,18 @@ def step_verify(run: Run) -> dict:
                 amended = run.step(f"amend-{n}", lambda: amend(run, n, sha, fx["disputes"], run_holdout(run, sha, 90 + n)["raw"]))
                 if amended["changed"]:
                     record_lesson(run, "holdout", f"amend-{n}", f"The verifier changed its hidden tests after a dispute.\nDispute: {fx['disputes']}\nReason: {amended['reason']}")
-        g = run.step(f"gates-{n}", lambda: gates(run, n, sha))
         r = {"verdict": "skipped", "findings": []}
-        if not g["failures"]:
-            r = run.step(f"review-{n}", lambda: review(run, n, sha))
+        if run.lean:   # the review does not wait for the gates: its findings and theirs go into one fix round
+            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+                reviewing = pool.submit(run.step, f"review-{n}", lambda: review(run, n, sha))
+                g = run.step(f"gates-{n}", lambda: gates(run, n, sha))
+                r = reviewing.result()
             say(f"  review: {r['verdict']}")
+        else:
+            g = run.step(f"gates-{n}", lambda: gates(run, n, sha))
+            if not g["failures"]:
+                r = run.step(f"review-{n}", lambda: review(run, n, sha))
+                say(f"  review: {r['verdict']}")
         blocking = [x for x in r["findings"] if x.get("severity") == "blocking"] if r["verdict"] == "reject" else []
         if not g["failures"] and r["verdict"] in ("approve", "reject") and not blocking:
             return {"sha": sha, "fix_rounds": n, "holdout": g["holdout"], "review": r, "amended": amended}
@@ -603,7 +632,7 @@ def step_verify(run: Run) -> dict:
 
 def fix(run: Run, n: int, session: str, problem: str) -> dict:
     impl = run.cfg["implementer"]
-    prompt = render("fix", notes=run.cfg.get("notes", "(none)"), problem=problem, round=str(n), rounds=str(MAX_FIX_ROUNDS), lessons=lessons_for(run.target_name, "implement"))
+    prompt = render("fix_lean" if run.lean else "fix", notes=run.cfg.get("notes", "(none)"), problem=problem, round=str(n), rounds=str(MAX_FIX_ROUNDS), lessons=lessons_for(run.target_name, "implement"))
     with run.hidden_locked():
         d = claude(run, f"fix-{n}", prompt, cwd=run.impl, tools=impl["allowed_tools"], schema=IMPL_SCHEMA, resume=session, model=impl.get("model"),
                    timeout=impl.get("timeout", 5400))
@@ -615,7 +644,7 @@ def step_ship(run: Run) -> dict:
     repo, intake, ws, v = run.cfg["repo"], run.data("intake"), run.data("workspace"), run.data("verify")
     sh(["git", "push", "-u", "origin", ws["branch"]], cwd=run.impl, check=True)
     body = (f"Closes #{intake['issue']}\n\n{run.data('implement')['summary']}\n\n## Evidence\n\n"
-            f"- Gates: {', '.join(run.cfg['gates'])}, smoke: passed\n- Hidden acceptance tests (written by {run.cfg['verifier']['model']} from the spec): {v['holdout']} passed\n"
+            f"- Gates: {', '.join(run.cfg['gates'])}, smoke: passed\n- Hidden acceptance tests (written by {run.cfg['verifier']['model']} from the spec): {v['holdout']}{'' if run.lean else ' passed'}\n"
             f"- Independent diff review: {v['review']['verdict']}\n- Fix rounds: {v['fix_rounds']}\n"
             + (f"- Hidden tests amended after a dispute: {v['amended']['reason']}\n" if v.get("amended") and v["amended"]["changed"] else "")
             + f"\nFactory run `{run.id}`.\n")
@@ -718,7 +747,7 @@ def step_report(run: Run) -> dict:
     v, ship = run.data("verify"), run.data("ship")
     repeats = [l["id"] for l in run.s["lessons"] if l["repeat"]]
     text = (f"Shipped by factory run `{run.id}`.\n\n- PR: {ship['pr']}\n- Live: {run.cfg['deploy']['url']} (commit {ship['merge_sha'][:7]})\n"
-            f"- Hidden acceptance tests: {v['holdout']} passed, review: {v['review']['verdict']}, fix rounds: {v['fix_rounds']}\n"
+            f"- Hidden acceptance tests: {v['holdout']}{'' if run.lean else ' passed'}, review: {v['review']['verdict']}, fix rounds: {v['fix_rounds']}\n"
             f"- Cost: Claude {run.s['cost']['claude']:.2f} USD (subscription, nominal), Pi {run.s['cost']['pi']:.2f} USD\n"
             f"- Lessons recorded: {len(run.s['lessons'])}"
             + (f"\n- Repeated lessons, candidates for a code gate: {', '.join(repeats)}" if repeats else "")
@@ -755,10 +784,19 @@ def cmd_run(a) -> int:
         if not a.issue:
             sys.exit("give --issue N or --resume RUN")
         run = Run(f"{a.target}-{a.issue}-{dt.datetime.now():%Y%m%d-%H%M}", a.target)
+        run.s["lean"] = bool((a.lean or run.cfg.get("lean")) and not a.full)
     os.chmod(run.hidden, 0o700)
     say(f"run {run.id}, logs in {run.dir}")
-    plan = [("intake", lambda: step_intake(run, a.issue)), ("workspace", lambda: step_workspace(run)), ("spec", lambda: step_spec(run)),
-            ("holdout", lambda: step_holdout(run)), ("implement", lambda: step_implement(run)), ("verify", lambda: step_verify(run)),
+    def issue_as_spec() -> dict:
+        text = (run.dir / "issue.md").read_text()
+        (run.dir / "spec.md").write_text(text)
+        return {"chars": len(text), "lean": True}
+
+    if run.lean:
+        say("lean run: the issue is the specification, no hidden tests, the review runs beside the gates")
+    plan = [("intake", lambda: step_intake(run, a.issue)), ("workspace", lambda: step_workspace(run)),
+            ("spec", issue_as_spec if run.lean else lambda: step_spec(run)),
+            *([] if run.lean else [("holdout", lambda: step_holdout(run))]), ("implement", lambda: step_implement(run)), ("verify", lambda: step_verify(run)),
             ("ship", lambda: step_ship(run)), ("deploy", lambda: step_deploy(run)), ("report", lambda: step_report(run))]
     try:
         for name, fn in plan:
@@ -804,7 +842,7 @@ def cmd_queue(a) -> int:
         resume = last["run"] if last and not final(last) and not a.fresh else None
         for attempt in (1, 2):
             say(f"queue: issue {issue}, {'resuming ' + resume if resume else 'new run'}")
-            rc = cmd_run(argparse.Namespace(target=a.target, issue=issue, resume=resume, until=None))
+            rc = cmd_run(argparse.Namespace(target=a.target, issue=issue, resume=resume, until=None, lean=a.lean, full=a.full))
             if rc == 0:
                 break
             last = runs_for(a.target, issue)[-1]
@@ -845,12 +883,17 @@ def main() -> int:
     r.add_argument("--issue", type=int, help="issue number in the target repository")
     r.add_argument("--resume", metavar="RUN", help="continue a run after its last finished step")
     r.add_argument("--until", choices=STEPS, help="stop after this step")
+    r.add_argument("--lean", action="store_true", help="no spec writer and no hidden tests: the implementer works from the issue, "
+                                                       "and the review runs beside the gates")
+    r.add_argument("--full", action="store_true", help="the full pipeline, for a target whose file says `lean = true`")
     r.set_defaults(fn=cmd_run)
     q = sub.add_parser("queue", help="take several issues to production in order; stops at the first that does not ship "
                                      "(WRITES like run). Shipped issues are skipped, a crashed run is resumed once")
     q.add_argument("target")
     q.add_argument("issues", nargs="+", type=int)
     q.add_argument("--fresh", action="store_true", help="start new runs instead of resuming unfinished ones")
+    q.add_argument("--lean", action="store_true", help="as for run")
+    q.add_argument("--full", action="store_true", help="as for run")
     q.set_defaults(fn=cmd_queue)
     s = sub.add_parser("status", help="show the latest run, one run, or all runs")
     s.add_argument("run", nargs="?")

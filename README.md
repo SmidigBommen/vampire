@@ -35,11 +35,22 @@ not a determined process. The diff review is the second check.
 If the implementer disputes a holdout test, the verifier gets one chance to correct its own tests.
 It may fix a faulty test but not lower a threshold. The pull request says when this happened.
 
+## A lean run
+
+`--lean` (or `lean = true` in the target file, undone by `--full`) leaves out the spec writer and the hidden
+tests. The implementer works from the issue and writes a test for every point of its "Done when"; the reviewer
+checks the diff against the issue while the gates run, so its findings and theirs reach one fix round. Use it
+for an issue that already states exact names, values and checks. What is lost is the second, independent set
+of tests: the review is then the only check the implementer did not write.
+
+After the build, the other gates always run beside the smoke test.
+
 ## Running it
 
 ```bash
 execution/factory.py run fighter --issue 1           # WRITES: pushes, merges, deploys
 execution/factory.py run fighter --issue 1 --until verify
+execution/factory.py run aiventure3d --issue 34 --lean # the issue is the specification, no hidden tests
 execution/factory.py run --resume fighter-1-20261126-1700
 execution/factory.py queue aiventure3d 1 2 3         # several issues in order, unattended
 execution/factory.py status [--all]
