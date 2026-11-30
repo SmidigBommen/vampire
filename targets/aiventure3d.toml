@@ -8,8 +8,13 @@ context = "CLAUDE.md, MODELS.md, web/app.py, web/api/world.py, json/campaign.jso
 # Left out of the diff the reviewer reads.
 review_exclude = ["pnpm-lock.yaml", "uv.lock", "client/public/models/*"]
 
+# The issue is the specification, no hidden tests, the review runs beside the gates. `--full` brings the whole pipeline back.
+lean = true
+
 # Given to every agent, under "About this repository".
 notes = """
+This is the alpha of the game, not a finished product (the owner, 2026-11-30). What matters is that it works and reads well at a glance. A visual imperfection (something a little out of line, a part that clips for a few frames, a seam, a pose that is not polished) is not a defect: the implementer does not spend time on it and the reviewer reports it as a note, never as blocking. Blocking stays for what breaks play, what the issue asks for and is missing, and cheating.
+
 The game has a Python server (FastAPI, the rules engine, a JSON API under /api) and a TypeScript client (Three.js). CLAUDE.md in the repository root states the decisions every work item follows; read it first.
 
 Acceptance tests can reach two things and nothing else:
