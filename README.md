@@ -43,8 +43,6 @@ checks the diff against the issue while the gates run, so its findings and their
 for an issue that already states exact names, values and checks. What is lost is the second, independent set
 of tests: the review is then the only check the implementer did not write.
 
-After the build, the other gates always run beside the smoke test.
-
 ## Running it
 
 ```bash

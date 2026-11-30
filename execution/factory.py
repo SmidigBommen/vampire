@@ -514,10 +514,7 @@ def run_holdout(run: Run, sha: str, n: int) -> dict:
 
 
 def gates(run: Run, n: int, sha: str) -> dict:
-    """Returns {failures: [{gate, text}], holdout: 'x of y'}. Build failure skips the rest.
-
-    After the first gate (the build) the others run beside the smoke test: nothing they do changes what it sees.
-    """
+    """Returns {failures: [{gate, text}], holdout: 'x of y'}. Build failure skips the rest."""
     cmds = run.cfg["gates"]
 
     def gate(name: str) -> dict | None:
@@ -529,11 +526,10 @@ def gates(run: Run, n: int, sha: str) -> dict:
     failed = gate(first)
     if failed:
         return {"failures": [failed], "holdout": "not run"}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        others = pool.submit(lambda: [gate(name) for name in rest])
-        err = gate_smoke(run, n)
-        say(f"  gate smoke: {'ok' if not err else 'FAILED'}")
-        fails = [f for f in others.result() if f]
+    # One after the other: beside the smoke test a client test went over its 5 s limit (run aiventure3d-34-20261130-0950).
+    fails = [f for f in (gate(name) for name in rest) if f]
+    err = gate_smoke(run, n)
+    say(f"  gate smoke: {'ok' if not err else 'FAILED'}")
     if err:
         fails.append({"gate": "smoke", "text": err})
     if run.lean:
