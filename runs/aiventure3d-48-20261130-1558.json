@@ -1,0 +1,42 @@
+{
+ "run": "aiventure3d-48-20261130-1558",
+ "target": "aiventure3d",
+ "issue": "https://github.com/SmidigBommen/3d-aiventure/issues/48",
+ "status": "shipped",
+ "started": "2026-11-30 15:58:08",
+ "ended": "2026-11-30 17:11:56",
+ "seconds": {
+  "workspace": 3,
+  "implement": 3576,
+  "gates-0": 587,
+  "review-0": 776,
+  "verify": 776,
+  "ship": 13,
+  "deploy": 57,
+  "report": 3
+ },
+ "cost_usd": {
+  "claude": 15.13,
+  "pi": 0.2
+ },
+ "human_touches": {
+  "intake": 1,
+  "escalations": 0
+ },
+ "verify": {
+  "sha": "8777b2ea35bb06c348c8550de1bb4b56aef2d295",
+  "fix_rounds": 0,
+  "holdout": "none (lean run)",
+  "amended": null
+ },
+ "ship": {
+  "pr": "https://github.com/SmidigBommen/3d-aiventure/pull/49",
+  "merge_sha": "827b56078faeec021d4f6b18a09585257e170d3c"
+ },
+ "deploy": {
+  "deployed": "827b56078faeec021d4f6b18a09585257e170d3c",
+  "rolled_back": false
+ },
+ "lessons": [],
+ "stopped_because": null
+}
