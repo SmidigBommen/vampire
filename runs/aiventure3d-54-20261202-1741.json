@@ -1,0 +1,51 @@
+{
+ "run": "aiventure3d-54-20261202-1741",
+ "target": "aiventure3d",
+ "issue": "https://github.com/SmidigBommen/3d-aiventure/issues/54",
+ "status": "shipped",
+ "started": "2026-12-02 17:41:24",
+ "ended": "2026-12-02 18:33:59",
+ "seconds": {
+  "workspace": 3,
+  "implement": 1633,
+  "review-0": 492,
+  "gates-0": 652,
+  "fix-1": 66,
+  "review-1": 251,
+  "gates-1": 684,
+  "verify": 1414,
+  "ship": 12,
+  "deploy": 88,
+  "report": 3
+ },
+ "cost_usd": {
+  "claude": 23.37,
+  "pi": 0.23
+ },
+ "human_touches": {
+  "intake": 1,
+  "escalations": 0
+ },
+ "verify": {
+  "sha": "a3cac7e1b56c3879241e15157c7321f38c1eb41f",
+  "fix_rounds": 1,
+  "holdout": "none (lean run)",
+  "amended": null
+ },
+ "ship": {
+  "pr": "https://github.com/SmidigBommen/3d-aiventure/pull/55",
+  "merge_sha": "c87fc4d45918b86860bfab084e1ad2b6492261d0"
+ },
+ "deploy": {
+  "deployed": "c87fc4d45918b86860bfab084e1ad2b6492261d0",
+  "rolled_back": false
+ },
+ "lessons": [
+  {
+   "id": "2026-12-02-run-vitest-before-reporting-done-timeouts",
+   "step": "verify-0",
+   "repeat": false
+  }
+ ],
+ "stopped_because": null
+}
